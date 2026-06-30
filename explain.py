@@ -1,9 +1,9 @@
 """Plain-English explanations for each reconciliation result.
 
-WHERE AI FITS: explanations are the *only* place AI is used, and even here it is
-optional. The decision (status, confidence, balance) is already made by the
-rule engine. The LLM, if enabled, only rephrases the structured facts we hand
-it -- it can never change a decision.
+WHERE AI FITS: the LLM (optional) is used in two narrow spots -- note flag
+extraction (notes.py) and these explanations -- never to make a decision. Here
+it only rephrases the structured facts we hand it; the decision (status,
+confidence, balance) is already made by the rule engine before the LLM sees it.
 
 Two modes:
   * mock (default): a deterministic template renderer. Runs offline, no key,
@@ -15,37 +15,7 @@ Two modes:
 
 from __future__ import annotations
 
-import os
-import sys
-
-# Small, fast model: explanations are low-stakes text rephrasing, not decisions.
-DEFAULT_MODEL = "claude-haiku-4-5"
-
-# We warn only once (not per row) when the LLM was requested but unavailable.
-_warned = False
-
-
-def _warn_once(reason: str) -> None:
-    global _warned
-    if not _warned:
-        print(f"[warn] --use-llm requested but using template fallback: {reason}",
-              file=sys.stderr)
-        _warned = True
-
-
-def _ensure_ssl_certs() -> None:
-    """Some conda envs set SSL_CERT_FILE to a path that no longer exists, which
-    makes httpx (and therefore the Anthropic client) raise FileNotFoundError.
-    If that variable points at a missing file, repair it with certifi's bundle.
-    """
-    cert = os.environ.get("SSL_CERT_FILE")
-    if cert and not os.path.exists(cert):
-        try:
-            import certifi
-
-            os.environ["SSL_CERT_FILE"] = certifi.where()
-        except ImportError:
-            os.environ.pop("SSL_CERT_FILE", None)
+import llm
 
 
 def _fmt(amount, currency) -> str:
@@ -164,26 +134,10 @@ def build_llm_prompt(ctx: dict, facts: str) -> str:
 def llm_explain(ctx: dict) -> str:
     """Try Claude; fall back to the deterministic template on ANY problem."""
     fallback = render_template(ctx)
-    if not os.getenv("ANTHROPIC_API_KEY"):
-        _warn_once("ANTHROPIC_API_KEY not set")
-        return fallback
-    try:
-        import anthropic  # imported lazily so the tool runs without the dep
-
-        _ensure_ssl_certs()
-        facts = "; ".join(f"{k}={v}" for k, v in ctx.items() if v not in (None, [], ""))
-        client = anthropic.Anthropic()
-        msg = client.messages.create(
-            model=DEFAULT_MODEL,
-            max_tokens=160,
-            messages=[{"role": "user", "content": build_llm_prompt(ctx, facts)}],
-        )
-        text = msg.content[0].text.strip()
-        return text or fallback
-    except Exception as exc:
-        # Safe fallback: a finance tool must never fail because the LLM did.
-        _warn_once(f"{type(exc).__name__}: {exc}")
-        return fallback
+    facts = "; ".join(f"{k}={v}" for k, v in ctx.items() if v not in (None, [], ""))
+    text = llm.complete(build_llm_prompt(ctx, facts), max_tokens=160)
+    # Safe fallback: a finance tool must never fail because the LLM did.
+    return text or fallback
 
 
 def explain(ctx: dict, use_llm: bool = False) -> str:

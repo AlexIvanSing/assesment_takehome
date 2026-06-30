@@ -12,6 +12,7 @@ import pytest
 
 from data_ingestion import load_all
 from matching import number_from_field, reference_match, refs_from_reference
+from notes import _parse_flags
 from reconcile import reconcile
 
 
@@ -43,6 +44,21 @@ def test_reference_extraction(reference, expected_inv, expected_po):
 def test_number_from_clean_field():
     assert number_from_field("INV-1001") == 1001
     assert number_from_field("PO-8891") == 8891
+
+
+@pytest.mark.parametrize(
+    "raw,expected",
+    [
+        ('["duplicate"]', {"duplicate"}),
+        ('here you go: ["discount", "typo"]', {"discount", "typo"}),
+        ('["duplicate", "banana", "explode"]', {"duplicate"}),  # invalid tags dropped
+        ("[]", set()),
+        ("not json at all", None),                              # -> caller falls back
+        (None, None),
+    ],
+)
+def test_llm_flag_parsing_is_validated(raw, expected):
+    assert _parse_flags(raw) == expected
 
 
 def test_reference_match_types():

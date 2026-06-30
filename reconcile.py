@@ -218,7 +218,7 @@ def _to_output(ctx, use_llm):
 
 
 def reconcile(invoices, payments, notes, use_llm: bool = False) -> list[dict]:
-    note_index = interpret_notes(notes, invoices)
+    note_index = interpret_notes(notes, invoices, use_llm=use_llm)
     matches, used = _match_payments(invoices, payments)
 
     internal: list[dict] = []

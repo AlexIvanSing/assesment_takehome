@@ -105,12 +105,28 @@ Otherwise it is **Unmatched / Investigate**.
 
 | Step | What AI does | Decision impact | Fallback |
 |------|--------------|-----------------|----------|
-| Note interpretation (`notes.py`) | Maps each note to an invoice and extracts flags (`duplicate`, `partial`, `discount`, `currency_review`, `typo`). | Adds context that nudges classification (e.g. a "discount" note). | Deterministic keyword/regex interpreter — runs offline. |
+| Note flag extraction (`notes.py`) | With `--use-llm`, Claude reads each free-text note and returns structured flags (`duplicate`, `partial`, `discount`, `currency_review`, `typo`). | Flags only **nudge** classification; structured checks still gate every decision. | Deterministic keyword extractor (default, offline). |
 | Explanations (`explain.py`) | Rewrites the already-decided facts into one operator-friendly sentence. | **None.** Status/confidence/balance are final before the LLM sees them. | Deterministic template renderer (default). |
 
-The note interpreter is implemented as a deterministic stand-in that follows the
-**exact same contract** a real LLM would (`note text → {invoice_id, flags}`), so
-it is auditable and reproducible — important for finance.
+Both steps share one contract and one safe-fallback path (`llm.py`).
+
+### Why note extraction is the right place for the LLM (and how it's guarded)
+Free-text notes vary by author ("sent twice" vs "lo mandaron repetido"), which is
+exactly what an LLM handles well and keyword matching handles badly. So the LLM
+acts as a **translator** (messy text → structured flags), never as a decision
+maker. Guardrails:
+
+- **Closed-set output**: the LLM may only emit tags from `ALLOWED_FLAGS`; anything
+  else is dropped in `_parse_flags()` (validated, with a unit test), so a
+  hallucinated tag can't reach the rule engine.
+- **Notes are secondary**: e.g. the duplicate at INV-1007 is caught by the
+  structural rule (two equal payments on one invoice) *independently* of the
+  note, so a missed flag degrades gracefully instead of producing a wrong
+  financial decision.
+- **Fallback**: no key / error / invalid JSON → deterministic keyword extractor.
+
+Invoice resolution (which invoice a note refers to) stays fully deterministic,
+since invoice ids and PO numbers don't vary.
 
 ### Intended LLM prompt & guardrails (`--use-llm`)
 When `--use-llm` is set **and** `ANTHROPIC_API_KEY` is present, explanations are
@@ -148,16 +164,15 @@ risk) vs an unapplied payment (money that can't be booked).
 
 ## What I'd improve with more time
 
-- **Amount-recovery for orphans across statuses** and multi-payment installment
-  plans (sum of several payments == invoice).
+- **Multi-payment installment plans** (sum of several payments == invoice) and
+  amount-recovery for orphans across more statuses.
 - **Configurable thresholds per vendor** (some vendors always abbreviate names).
-- **Real LLM note extraction** with structured output + schema validation, kept
-  behind the same fallback contract.
 - **Persistence + manual-review workflow**: approve/reject/resolve states and an
   audit trail (who changed a decision and when).
-- **A small web UI / REST endpoint** (`GET /reconciliation`) over the same engine.
-- **FX handling** so currency-mismatch cases can be reconciled at a rate instead
-  of always going to manual review.
+- **A REST endpoint** (`GET /reconciliation`) over the same engine, to complement
+  the existing CLI and Streamlit UI.
+- **FX handling** so currency-mismatch cases can be reconciled at an exchange rate
+  instead of always going to manual review.
 
 ---
 
