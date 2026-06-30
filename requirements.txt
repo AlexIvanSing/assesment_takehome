@@ -1,0 +1,15 @@
+# Core engine runs on the Python standard library alone.
+# rapidfuzz makes vendor-name similarity better; if missing, matching.py falls
+# back to difflib automatically (no code change needed).
+rapidfuzz>=3.0
+
+# Tests
+pytest>=7.0
+
+# Loads ANTHROPIC_API_KEY from a local .env file
+python-dotenv>=1.0
+
+anthropic>=0.40
+
+# Web UI (bonus)
+streamlit>=1.30
